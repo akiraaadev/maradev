@@ -1,0 +1,6 @@
+{
+  "name": "Clínica Mara Mendes Estética",
+  "description": "Clínica de estética avançada Mara Mendes — Tratamentos personalizados, equipe dedicada e unidades em Salto e São Paulo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

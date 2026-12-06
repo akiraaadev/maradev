@@ -1,0 +1,156 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'gustavolangue@outlook.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function siteContentAllowedKeys() {
+      return [
+        'clinicName', 'clinicTagline', 'heroTitle', 'heroSubtitle',
+        'heroHighlight1', 'heroHighlight2', 'heroHighlight3', 'heroImageUrl', 'heroCtaText',
+        'treatmentSectionTitle', 'treatmentDescription', 'treatmentImageUrl',
+        'treatmentStep1Title', 'treatmentStep1Desc',
+        'treatmentStep2Title', 'treatmentStep2Desc',
+        'treatmentStep3Title', 'treatmentStep3Desc',
+        'assistantSectionTitle', 'assistantName', 'assistantRole', 'assistantBio', 'assistantImageUrl',
+        'gallerySectionTitle', 'gallerySectionSubtitle',
+        'saltoUnitName', 'saltoAddress', 'saltoHours',
+        'spUnitName', 'spAddress', 'spHours',
+        'phone', 'whatsapp', 'email', 'cnpj', 'updatedAt'
+      ];
+    }
+
+    function isValidSiteHero(data) {
+      return isStr(data.clinicName, 2, 100) &&
+        isStr(data.clinicTagline, 2, 160) &&
+        isStr(data.heroTitle, 2, 160) &&
+        isStr(data.heroSubtitle, 2, 600) &&
+        isStr(data.heroHighlight1, 1, 160) &&
+        isStr(data.heroHighlight2, 1, 160) &&
+        isStr(data.heroHighlight3, 1, 160) &&
+        isStr(data.heroImageUrl, 1, 350000) &&
+        isStr(data.heroCtaText, 2, 60);
+    }
+
+    function isValidSiteTreatment(data) {
+      return isStr(data.treatmentSectionTitle, 2, 140) &&
+        isStr(data.treatmentDescription, 2, 1800) &&
+        isStr(data.treatmentImageUrl, 1, 350000) &&
+        isStr(data.treatmentStep1Title, 2, 100) &&
+        isStr(data.treatmentStep1Desc, 2, 300) &&
+        isStr(data.treatmentStep2Title, 2, 100) &&
+        isStr(data.treatmentStep2Desc, 2, 300) &&
+        isStr(data.treatmentStep3Title, 2, 100) &&
+        isStr(data.treatmentStep3Desc, 2, 300);
+    }
+
+    function isValidSiteTeamAndGallery(data) {
+      return isStr(data.assistantSectionTitle, 2, 120) &&
+        isStr(data.assistantName, 2, 100) &&
+        isStr(data.assistantRole, 2, 120) &&
+        isStr(data.assistantBio, 2, 1200) &&
+        isStr(data.assistantImageUrl, 1, 350000) &&
+        isStr(data.gallerySectionTitle, 2, 120) &&
+        isStr(data.gallerySectionSubtitle, 2, 300);
+    }
+
+    function isValidSiteContact(data) {
+      return isStr(data.saltoUnitName, 2, 80) &&
+        isStr(data.saltoAddress, 2, 250) &&
+        isStr(data.saltoHours, 2, 160) &&
+        isStr(data.spUnitName, 2, 80) &&
+        isStr(data.spAddress, 2, 250) &&
+        isStr(data.spHours, 2, 160) &&
+        isStr(data.phone, 4, 40) &&
+        isStr(data.whatsapp, 4, 30) &&
+        isStr(data.email, 4, 120) &&
+        isStr(data.cnpj, 8, 40) &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSiteContent(data) {
+      return data.keys().hasAll(siteContentAllowedKeys()) &&
+        data.keys().hasOnly(siteContentAllowedKeys()) &&
+        isValidSiteHero(data) &&
+        isValidSiteTreatment(data) &&
+        isValidSiteTeamAndGallery(data) &&
+        isValidSiteContact(data);
+    }
+
+    function isValidGalleryPhoto(data) {
+      return data.keys().hasAll([
+        'unit', 'title', 'caption', 'imageUrl', 'sortOrder', 'isPublished', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'unit', 'title', 'caption', 'imageUrl', 'sortOrder', 'isPublished', 'createdAt', 'updatedAt'
+      ]) &&
+      data.unit is string && (data.unit == 'salto' || data.unit == 'saopaulo') &&
+      isStr(data.title, 1, 120) &&
+      data.caption is string && data.caption.size() <= 300 &&
+      isStr(data.imageUrl, 1, 350000) &&
+      data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+      data.isPublished is bool && data.isPublished == true &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    match /site_content/{docId} {
+      allow get: if isValidId(docId) && docId == 'main';
+      allow create: if isValidId(docId) && docId == 'main' && isAdmin() && isValidSiteContent(incoming());
+      allow update: if isValidId(docId) && docId == 'main' && isAdmin() && isValidSiteContent(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(siteContentAllowedKeys());
+      allow delete: if false;
+    }
+
+    match /gallery_photos/{photoId} {
+      allow get: if isValidId(photoId) && resource != null && existing().isPublished == true;
+      allow list: if resource.data.isPublished == true;
+      allow create: if isValidId(photoId) && isAdmin() && isValidGalleryPhoto(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(photoId) && isAdmin() && isValidGalleryPhoto(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'unit', 'title', 'caption', 'imageUrl', 'sortOrder', 'isPublished', 'updatedAt'
+        ]);
+      allow delete: if isValidId(photoId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+  }
+}
